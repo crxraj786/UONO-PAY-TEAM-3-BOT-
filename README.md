@@ -16,8 +16,8 @@ Set these in the Render service's Environment page; never commit the bot token.
 | Key | Required | Description |
 |---|---|---|
 | `BOT_TOKEN` | Yes | Token from @BotFather |
-| `CHANNEL_LINK` | Yes for promotions | Public channel URL, e.g. `https://t.me/yourchannel` |
-| `POSTER_URLS` | No | Comma-separated direct image URLs or Telegram file_ids (1–4) |
+| `CHANNEL_LINK` | Yes for promotions | Defaults to `https://t.me/Aarohibuysell` |
+| `POSTER_URLS` | No | Comma-separated direct image URLs or Telegram file_ids (1–4). Uploaded chat images are not automatically public URLs; add public image URLs or Telegram file_ids here. |
 | `PROMO_TEXT` | No | Caption text |
 | `PROMO_INTERVAL_SECONDS` | No | Requested interval; values below 900 are raised to 900 |
 
