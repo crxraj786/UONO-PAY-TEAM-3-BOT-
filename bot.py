@@ -26,12 +26,12 @@ POSTER_URLS: List[str] = [
 ][:4]
 
 try:
-    requested_interval = int(os.getenv("PROMO_INTERVAL_SECONDS", "900"))
+    requested_interval = int(os.getenv("PROMO_INTERVAL_SECONDS", "60"))
 except ValueError:
-    requested_interval = 900
+    requested_interval = 60
 
 # Safety floor: prevent rapid repeated advertising.
-PROMO_INTERVAL_SECONDS = max(900, min(requested_interval, 86400))
+PROMO_INTERVAL_SECONDS = max(60, min(requested_interval, 86400))
 ACTIVE_TASKS: Dict[int, asyncio.Task] = {}
 LAST_SEND_STATUS: Dict[int, str] = {}
 
