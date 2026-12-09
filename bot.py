@@ -15,7 +15,7 @@ logger = logging.getLogger("uono-team-bot")
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 CHANNEL_LINK = os.getenv("CHANNEL_LINK", "https://t.me/Aarohibuysell").strip()
-PROMO_TEXT = os.getenv("PROMO_TEXT", "MARKET'S BEST BUY SELL APP\\n\\nJOIN HERE\\nhttps://t.me/Aarohibuysell\\n\\nTELEGRAM : @aarohibuysell").strip()
+PROMO_TEXT = os.getenv("PROMO_TEXT", "\\n".join(["MARKET'S BEST BUY SELL APP", "", "JOIN HERE", "https://t.me/Aarohibuysell", "", "TELEGRAM : @aarohibuysell"])).strip()
 POSTER_URLS: List[str] = [
     item.strip()
     for item in os.getenv("POSTER_URLS", "").split(",")
