@@ -5,7 +5,7 @@ from typing import Dict, List
 
 from telegram import InputMediaPhoto, Update
 from telegram.error import Forbidden, NetworkError, RetryAfter, TelegramError
-from telegram.ext import Application, ChatMemberHandler, ContextTypes
+from telegram.ext import Application, ChatMemberHandler, CommandHandler, ContextTypes
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -33,6 +33,7 @@ except ValueError:
 # Safety floor: prevent rapid repeated advertising.
 PROMO_INTERVAL_SECONDS = max(900, min(requested_interval, 86400))
 ACTIVE_TASKS: Dict[int, asyncio.Task] = {}
+LAST_SEND_STATUS: Dict[int, str] = {}
 
 
 def _status(member) -> str:
@@ -70,24 +71,30 @@ async def _send_promo(bot, chat_id: int) -> None:
         await bot.send_message(chat_id=chat_id, text=caption)
 
 
-async def _promotion_loop(bot, chat_id: int, title: str) -> None:
+async def _promotion_loop(bot, chat_id: int, title: str, wait_before_first: bool = False) -> None:
     logger.info("Promotion enabled for approved group %s (%s)", title, chat_id)
     try:
-        # Send once after activation, then repeat at the configured interval.
+        if wait_before_first:
+            await asyncio.sleep(PROMO_INTERVAL_SECONDS)
         while True:
             try:
                 await _send_promo(bot, chat_id)
+                LAST_SEND_STATUS[chat_id] = "SUCCESS"
                 logger.info("Promotion sent to group %s (%s)", title, chat_id)
             except RetryAfter as exc:
+                LAST_SEND_STATUS[chat_id] = f"RATE_LIMITED: retry after {int(exc.retry_after)} seconds"
                 wait_seconds = max(1, int(exc.retry_after)) + 2
                 logger.warning("Telegram rate limit for group %s; waiting %s seconds", chat_id, wait_seconds)
                 await asyncio.sleep(wait_seconds)
             except Forbidden:
+                LAST_SEND_STATUS[chat_id] = "FAILED: bot permission denied or bot removed"
                 logger.warning("Bot no longer has permission in group %s; stopping", chat_id)
                 return
             except NetworkError:
+                LAST_SEND_STATUS[chat_id] = "FAILED: network error"
                 logger.exception("Network error while sending to group %s", chat_id)
-            except TelegramError:
+            except TelegramError as exc:
+                LAST_SEND_STATUS[chat_id] = f"FAILED: {type(exc).__name__}"
                 logger.exception("Telegram API error while sending to group %s", chat_id)
 
             await asyncio.sleep(PROMO_INTERVAL_SECONDS)
@@ -98,6 +105,82 @@ async def _promotion_loop(bot, chat_id: int, title: str) -> None:
         current = ACTIVE_TASKS.get(chat_id)
         if current is asyncio.current_task():
             ACTIVE_TASKS.pop(chat_id, None)
+
+
+async def handle_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    message = update.effective_message
+    chat = update.effective_chat
+    if not message or not chat:
+        return
+
+    if chat.type == "private":
+        active_count = sum(1 for task in ACTIVE_TASKS.values() if not task.done())
+        poster_state = f"{len(POSTER_URLS)} poster(s) configured" if POSTER_URLS else "NO posters configured yet; text-only test is possible"
+        await message.reply_text(
+            "UONO Team Bot is ONLINE and responding.\n"
+            f"Active group promotion loops in this runtime: {active_count}.\n"
+            f"Channel: {CHANNEL_LINK or 'NOT CONFIGURED'}\n"
+            f"Media: {poster_state}.\n"
+            f"Repeat interval: {PROMO_INTERVAL_SECONDS} seconds.\n\n"
+            "To verify actual group delivery, send /start inside your own group. "
+            "I will check my admin permission and report whether Telegram accepted the test promotion."
+        )
+        return
+
+    if not _is_group(chat):
+        await message.reply_text("Please use /start in a group or in this private chat.")
+        return
+
+    try:
+        bot_member = await context.bot.get_chat_member(chat.id, context.bot.id)
+    except TelegramError as exc:
+        LAST_SEND_STATUS[chat.id] = f"FAILED: cannot check bot membership ({type(exc).__name__})"
+        await message.reply_text("STATUS: FAILED — I could not verify my membership in this group.")
+        return
+
+    if _status(bot_member) != "administrator":
+        LAST_SEND_STATUS[chat.id] = "NOT ACTIVE: bot is not an administrator"
+        await message.reply_text(
+            "STATUS: NOT ACTIVE. Please add UONO Team Bot as a group administrator "
+            "with permission to send messages and photos, then send /start again."
+        )
+        return
+
+    if chat.id in ACTIVE_TASKS and not ACTIVE_TASKS[chat.id].done():
+        last = LAST_SEND_STATUS.get(chat.id, "No successful send recorded in this runtime yet")
+        await message.reply_text(
+            f"STATUS: PROMOTION LOOP ACTIVE in {chat.title or 'this group'}.\n"
+            f"Last send status: {last}.\n"
+            f"Configured repeat interval: {PROMO_INTERVAL_SECONDS} seconds."
+        )
+        return
+
+    try:
+        await _send_promo(context.bot, chat.id)
+        LAST_SEND_STATUS[chat.id] = "SUCCESS: Telegram accepted the test promotion"
+    except TelegramError as exc:
+        LAST_SEND_STATUS[chat.id] = f"FAILED: {type(exc).__name__}"
+        await message.reply_text(
+            f"STATUS: FAILED — Telegram did not accept the test promotion ({type(exc).__name__}). "
+            "Check bot permissions and the deployment logs."
+        )
+        return
+
+    task = context.application.create_task(
+        _promotion_loop(context.bot, chat.id, chat.title or str(chat.id), wait_before_first=True),
+        name=f"uono-promo-{chat.id}",
+    )
+    ACTIVE_TASKS[chat.id] = task
+    media_note = (
+        f"{len(POSTER_URLS)} poster(s) sent."
+        if POSTER_URLS else
+        "No poster URLs are configured, so this test used the caption text only."
+    )
+    await message.reply_text(
+        f"STATUS: SUCCESS — Telegram accepted the test promotion in {chat.title or 'this group'}.\n"
+        f"{media_note}\n"
+        f"Automatic repeat interval: {PROMO_INTERVAL_SECONDS} seconds."
+    )
 
 
 async def handle_bot_membership(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -163,6 +246,7 @@ def main() -> None:
         .post_stop(stop_tasks)
         .build()
     )
+    application.add_handler(CommandHandler("start", handle_start))
     application.add_handler(
         ChatMemberHandler(handle_bot_membership, ChatMemberHandler.MY_CHAT_MEMBER)
     )
@@ -173,7 +257,7 @@ def main() -> None:
         len(POSTER_URLS),
     )
     application.run_polling(
-        allowed_updates=["my_chat_member"],
+        allowed_updates=["message", "my_chat_member"],
         drop_pending_updates=False,
     )
 
