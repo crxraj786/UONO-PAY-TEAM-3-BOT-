@@ -14,8 +14,8 @@ logging.basicConfig(
 logger = logging.getLogger("uono-team-bot")
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-CHANNEL_LINK = os.getenv("CHANNEL_LINK", "").strip()
-PROMO_TEXT = os.getenv("PROMO_TEXT", "UONO Team").strip()
+CHANNEL_LINK = os.getenv("CHANNEL_LINK", "https://t.me/Aarohibuysell").strip()
+PROMO_TEXT = os.getenv("PROMO_TEXT", "MARKET'S BEST BUY SELL APP\\n\\nJOIN HERE\\nhttps://t.me/Aarohibuysell\\n\\nTELEGRAM : @aarohibuysell").strip()
 POSTER_URLS: List[str] = [
     item.strip()
     for item in os.getenv("POSTER_URLS", "").split(",")
@@ -50,8 +50,10 @@ async def _is_group_admin(bot, chat_id: int, user_id: int) -> bool:
 
 
 async def _send_promo(bot, chat_id: int) -> None:
-    caption_parts = [part for part in (PROMO_TEXT, CHANNEL_LINK) if part]
-    caption = "\n".join(caption_parts)[:1024]
+    caption_text = PROMO_TEXT or "MARKET'S BEST BUY SELL APP"
+    if CHANNEL_LINK and CHANNEL_LINK not in caption_text:
+        caption_text = f"{caption_text}\n\nJOIN HERE\n{CHANNEL_LINK}"
+    caption = caption_text[:1024]
 
     if len(POSTER_URLS) == 1:
         await bot.send_photo(chat_id=chat_id, photo=POSTER_URLS[0], caption=caption)
