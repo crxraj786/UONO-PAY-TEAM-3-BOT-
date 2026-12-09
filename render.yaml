@@ -11,10 +11,16 @@ services:
       - key: BOT_TOKEN
         sync: false
       - key: CHANNEL_LINK
-        value: ""
+        value: "https://t.me/Aarohibuysell"
       - key: POSTER_URLS
         value: ""
       - key: PROMO_TEXT
-        value: "UONO Team"
+        value: |-
+          MARKET'S BEST BUY SELL APP
+
+          JOIN HERE
+          https://t.me/Aarohibuysell
+
+          TELEGRAM : @aarohibuysell
       - key: PROMO_INTERVAL_SECONDS
         value: "900"
