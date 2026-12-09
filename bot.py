@@ -5,7 +5,7 @@ from typing import Dict, List
 
 from telegram import InputMediaPhoto, Update
 from telegram.error import Forbidden, NetworkError, RetryAfter, TelegramError
-from telegram.ext import Application, ChatMemberHandler, CommandHandler, ContextTypes
+from telegram.ext import Application, ChatMemberHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -105,6 +105,22 @@ async def _promotion_loop(bot, chat_id: int, title: str, wait_before_first: bool
         current = ACTIVE_TASKS.get(chat_id)
         if current is asyncio.current_task():
             ACTIVE_TASKS.pop(chat_id, None)
+
+
+async def handle_private_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    message = update.effective_message
+    chat = update.effective_chat
+    if not message or not chat or chat.type != "private" or not message.photo:
+        return
+
+    file_id = message.photo[-1].file_id
+    if file_id not in POSTER_URLS and len(POSTER_URLS) < 4:
+        POSTER_URLS.append(file_id)
+    logger.info("POSTER_FILE_ID_%s=%s", len(POSTER_URLS), file_id)
+    await message.reply_text(
+        f"Poster received successfully. Current poster count: {len(POSTER_URLS)}. "
+        "Send the next poster here, or send /start to check bot status."
+    )
 
 
 async def handle_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -249,6 +265,7 @@ def main() -> None:
         .build()
     )
     application.add_handler(CommandHandler("start", handle_start))
+    application.add_handler(MessageHandler(filters.PHOTO & filters.ChatType.PRIVATE, handle_private_photo))
     application.add_handler(
         ChatMemberHandler(handle_bot_membership, ChatMemberHandler.MY_CHAT_MEMBER)
     )
