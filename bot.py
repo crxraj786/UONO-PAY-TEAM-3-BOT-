@@ -232,12 +232,86 @@ async def targets_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         return
     lines = [f"Registered destinations: {len(TARGET_CHAT_IDS)}"]
     lines.extend(f"• {chat_label(chat_id)} — {chat_id}" for chat_id in sorted(TARGET_CHAT_IDS))
-    lines.append(
-        "\nPersistence note: copy these IDs into Railway's TARGET_CHAT_IDS variable "
-        "as comma-separated values so they survive a redeploy."
-    )
-    await update.effective_message.reply_text("\n".join(lines))
+    ids_line = ",".join(str(chat_id) for chat_id in sorted(TARGET_CHAT_IDS))
+    lines.append("\\nRailway variable TARGET_CHAT_IDS (copy this value to preserve destinations after redeploy):")
+    lines.append(ids_line)
+    await update.effective_message.reply_text("\\n".join(lines))
 
+
+async def register_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_authorized(update):
+        await deny(update)
+        return
+
+    chats = []
+    if context.args:
+        for identifier in context.args:
+            try:
+                chats.append(await context.bot.get_chat(identifier))
+            except TelegramError as exc:
+                await update.effective_message.reply_text(
+                    f"Could not find {identifier}: {type(exc).__name__}"
+                )
+    else:
+        chat = update.effective_chat
+        if chat and chat.type in ("group", "supergroup", "channel"):
+            chats.append(chat)
+        else:
+            await update.effective_message.reply_text(
+                "Use /register inside a group, or send /register @channelusername in private chat. "
+                "You can provide multiple public channel usernames separated by spaces."
+            )
+            return
+
+    registered = []
+    failed = []
+    for chat in chats:
+        try:
+            bot_member = await context.bot.get_chat_member(chat.id, context.bot.id)
+            status = getattr(bot_member, "status", "")
+            if chat.type == "channel" and status != "administrator":
+                raise PermissionError("Bot must be a channel administrator with post permission.")
+            if chat.type in ("group", "supergroup") and status not in ("member", "administrator"):
+                raise PermissionError("Bot must be a group member.")
+            if chat.type not in ("group", "supergroup", "channel"):
+                raise PermissionError("Only groups, supergroups, and channels can be registered.")
+            TARGET_CHAT_IDS.add(chat.id)
+            TARGET_NAMES[chat.id] = chat.title or getattr(chat, "username", None) or str(chat.id)
+            registered.append(f"• {TARGET_NAMES[chat.id]} — {chat.id}")
+        except PermissionError as exc:
+            failed.append(f"• {chat.title or chat.id}: {exc}")
+        except TelegramError as exc:
+            failed.append(f"• {chat.title or chat.id}: Telegram check failed ({type(exc).__name__})")
+
+    response = [f"Registered: {len(registered)}", *registered, f"Failed: {len(failed)}", *failed]
+    response.append("Use /targets to export all IDs for Railway persistence.")
+    await update.effective_message.reply_text("\\n".join(response))
+
+
+async def unregister_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_authorized(update):
+        await deny(update)
+        return
+    chats = []
+    if context.args:
+        for identifier in context.args:
+            try:
+                chats.append(await context.bot.get_chat(identifier))
+            except TelegramError:
+                await update.effective_message.reply_text(f"Could not find {identifier}.")
+    else:
+        chat = update.effective_chat
+        if chat:
+            chats.append(chat)
+    removed = []
+    for chat in chats:
+        if chat.id in TARGET_CHAT_IDS:
+            TARGET_CHAT_IDS.discard(chat.id)
+            TARGET_NAMES.pop(chat.id, None)
+            removed.append(f"• {chat.title or chat.id} — {chat.id}")
+    await update.effective_message.reply_text(
+        "Removed destinations:\\n" + ("\\n".join(removed) if removed else "None")
+    )
 
 async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_authorized(update):
