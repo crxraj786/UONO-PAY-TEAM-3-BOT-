@@ -138,11 +138,11 @@ async def handle_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         await message.reply_text("STATUS: FAILED — I could not verify my membership in this group.")
         return
 
-    if _status(bot_member) != "administrator":
-        LAST_SEND_STATUS[chat.id] = "NOT ACTIVE: bot is not an administrator"
+    if _status(bot_member) not in ("member", "administrator"):
+        LAST_SEND_STATUS[chat.id] = f"NOT ACTIVE: bot status is {_status(bot_member)}"
         await message.reply_text(
-            "STATUS: NOT ACTIVE. Please add UONO Team Bot as a group administrator "
-            "with permission to send messages and photos, then send /start again."
+            "STATUS: NOT ACTIVE. The bot is not currently a member of this group. "
+            "Add it to the group and send /start again."
         )
         return
 
@@ -192,15 +192,17 @@ async def handle_bot_membership(update: Update, context: ContextTypes.DEFAULT_TY
     old_status = _status(change.old_chat_member)
     new_status = _status(change.new_chat_member)
 
-    # Stop immediately if the bot is removed or loses administrator status.
-    if new_status in ("left", "kicked", "member", "restricted"):
+    # Stop immediately if the bot is removed or restricted from participating.
+    if new_status in ("left", "kicked", "restricted"):
         task = ACTIVE_TASKS.pop(chat_id, None)
         if task and not task.done():
             task.cancel()
+        LAST_SEND_STATUS[chat_id] = "STOPPED: bot removed or restricted"
         return
 
-    # The bot must be promoted to administrator; a normal member is not activated.
-    if new_status != "administrator" or old_status == "administrator":
+    # Adding the bot as a normal member is sufficient if Telegram permits it to send.
+    # The actual send is attempted and any permission failure is reported in logs/status.
+    if new_status not in ("member", "administrator") or old_status in ("member", "administrator"):
         return
 
     actor = change.from_user
